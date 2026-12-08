@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Mail;
 beforeEach(fn () => $this->travelTo('2026-03-09 08:00'));
 
 it('imports bookings from a csv', function () {
+    fakeCalendar();
     $f = faculty();
     $file = tempnam(sys_get_temp_dir(), 'import');
     file_put_contents($file, "facility,email,starts_at,ends_at,purpose,attendees\n{$f->room->uuid},{$f->staff->email},2026-03-10 10:00,2026-03-10 11:00,Seminar,12\n");

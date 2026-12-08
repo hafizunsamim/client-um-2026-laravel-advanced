@@ -5,48 +5,52 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class UsageExportController extends Controller
 {
-    public function __invoke(Request $request): Response
+    public function __invoke(Request $request): StreamedResponse
     {
         $bookings = Booking::where('tenant_id', $request->user()->tenant_id)
-            ->with(['facility.building', 'facility.bookings', 'user.bookings', 'approver'])
+            ->with([
+                'facility' => fn ($query)=> $query->withCount('bookings'),
+                'facility.building',
+                'user' => fn ($query)=> $query->withCount('bookings'),
+                'approver',
+            ])
             ->orderBy('starts_at')
-            ->get();
+            ->orderBy('id');
 
-        $rows = $bookings->map(fn (Booking $booking) => [
-            $booking->uuid,
-            $booking->facility->building->name,
-            $booking->facility->name,
-            $booking->facility->type,
-            $booking->starts_at->format('Y-m-d'),
-            $booking->starts_at->format('H:i'),
-            $booking->ends_at->format('H:i'),
-            round($booking->starts_at->diffInMinutes($booking->ends_at) / 60, 2),
-            $booking->facility->bookings->count(),
-            $booking->user->name,
-            $booking->user->role,
-            $booking->user->bookings->count(),
-            $booking->purpose,
-            $booking->attendees,
-            $booking->status,
-            $booking->approver?->name,
-        ]);
+        return response()->streamDownload(function () use ($bookings) {
+            $out = fopen('php://output', 'w');
 
-        $header = [
-            'Reference', 'Building', 'Facility', 'Type', 'Date', 'Start', 'End', 'Hours', 'Facility bookings (all)',
-            'Booked by', 'Role', 'Their bookings (all)', 'Purpose', 'Attendees', 'Status', 'Approved by',
-        ];
+            fputcsv($out, [
+                'Reference', 'Building', 'Facility', 'Type', 'Date', 'Start', 'End', 'Hours', 'Facility bookings (all)', 
+                'Booked by', 'Role', 'Their bookings (all)', 'Purpose', 'Attendees', 'Status', 'Approved by'
+            ], escape: '\\');
 
-        $lines = collect([$header])->merge($rows)->map(fn (array $row) => collect($row)
-            ->map(fn ($value) => '"'.str_replace('"', '""', (string) $value).'"')
-            ->implode(','));
+            foreach ($bookings->lazy(500) as $booking) {
+                fputcsv($out, [
+                    $booking->uuid,
+                    $booking->facility->building->name,
+                    $booking->facility->name,
+                    $booking->facility->type,
+                    $booking->starts_at->format('Y-m-d'),
+                    $booking->starts_at->format('H:i'),
+                    $booking->ends_at->format('H:i'),
+                    round($booking->starts_at->diffInMinutes($booking->ends_at) / 60, 2),
+                    $booking->facility->bookings_count,
+                    $booking->user->name,
+                    $booking->user->role,
+                    $booking->user->bookings_count,
+                    $booking->purpose,
+                    $booking->attendees,
+                    $booking->status,
+                    $booking->approver?->name,
+                ], escape: '\\');
+            }
 
-        return response($lines->implode("\n")."\n", 200, [
-            'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="usage-'.now()->format('Y-m-d').'.csv"',
-        ]);
+            fclose($out);            
+        }, 'usage-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv']);
     }
 }

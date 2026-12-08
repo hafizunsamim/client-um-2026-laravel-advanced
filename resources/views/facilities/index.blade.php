@@ -36,18 +36,17 @@
             <tr>
                 <th class="facility" scope="row">
                     <a href="{{ route('facilities.show', $facility) }}">{{ $facility->name }}</a>
-                    <small>{{ $facility->building->name }} · {{ ucfirst($facility->type) }} · {{ $facility->capacity }} seats · {{ $facility->hours() }}</small>
+                    <small>{{ $building->name }} · {{ ucfirst($facility->type) }} · {{ $facility->capacity }} seats · {{ $facility->hours() }}</small>
                 </th>
                 @foreach ($days as $day)
                     @php
-                        $dayBookings = $facility->bookings()->active()->whereDate('starts_at', $day)->orderBy('starts_at')->get();
-                        $bookedHours = $facility->bookings()->active()->whereDate('starts_at', $day)->get()
-                            ->sum(fn ($b) => $b->starts_at->diffInMinutes($b->ends_at) / 60);
+                        $dayBookings = $bookings->get($facility->id.'|'.$day->toDateString(),collect());
+                        $bookedHours = $dayBookings->sum(fn ($b) => $b->starts_at->diffInMinutes($b->ends_at) / 60);
                     @endphp
                     <td @class(['today' => $day->isToday()])>
                         @forelse ($dayBookings as $booking)
                             <div class="slot {{ $booking->status }}" title="{{ $booking->purpose }}@if($booking->approver) · approved by {{ $booking->approver->name }}@endif">
-                                <span class="time">{{ $booking->starts_at->format('H:i') }}–{{ $booking->ends_at->format('H:i') }}</span>
+                                <span class="time">{{ $booking->starts_at->format('H:i') }}-{{ $booking->ends_at->format('H:i') }}</span>
                                 {{ $booking->user->name }}
                             </div>
                         @empty

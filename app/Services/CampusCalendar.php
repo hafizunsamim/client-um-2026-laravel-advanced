@@ -2,13 +2,14 @@
 
 namespace App\Services;
 
+use App\Contracts\Calendar;
 use App\Models\Booking;
 use Illuminate\Support\Facades\Http;
 
 /**
  * Keeps the university's campus calendar in step with Tempah bookings.
  */
-class CampusCalendar
+class CampusCalendar implements Calendar
 {
     public function push(Booking $booking): void
     {

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Building;
 use App\Models\Facility;
+use App\Models\Booking;
 use App\Support\CurrentFaculty;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -24,7 +25,16 @@ class FacilityController extends Controller
             ->orderBy('name')
             ->get();
 
-        return view('facilities.index', compact('week', 'days', 'buildings', 'building', 'facilities'));
+        $bookings = Booking::with(['user:id,name','approver:id,name'])
+            ->whereIn('facility_id', $facilities->modelKeys())
+            ->active()
+            ->where('starts_at', '>=', $week)
+            ->where('starts_at', '<=', $week->addDays(5))
+            ->orderBy('starts_at')
+            ->get()
+            ->groupBy(fn (Booking $booking) => $booking->facility_id.'|'.$booking->starts_at->toDateString());
+
+        return view('facilities.index', compact('week', 'days', 'buildings', 'building', 'facilities', 'bookings'));
     }
 
     public function show(Request $request, Facility $facility): View

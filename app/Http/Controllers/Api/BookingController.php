@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\CreateBooking;
+use App\Data\BookingData;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Facility;
-use App\Services\CampusCalendar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -23,7 +24,7 @@ class BookingController extends Controller
         return response()->json($booking->load(['user', 'facility']));
     }
 
-    public function store(Request $request, CampusCalendar $calendar): JsonResponse
+    public function store(Request $request, CreateBooking $createBooking): JsonResponse
     {
         $data = $request->validate([
             'facility' => ['required', 'string'],
@@ -35,18 +36,7 @@ class BookingController extends Controller
 
         $facility = Facility::where('uuid', $data['facility'])->firstOrFail();
 
-        $booking = Booking::create([
-            'tenant_id' => $facility->tenant_id,
-            'facility_id' => $facility->id,
-            'user_id' => $request->user()->id,
-            'starts_at' => $data['starts_at'],
-            'ends_at' => $data['ends_at'],
-            'purpose' => $data['purpose'],
-            'attendees' => $data['attendees'],
-            'status' => 'pending',
-        ]);
-
-        $calendar->push($booking);
+        $booking = $createBooking->handle($request->user(), $facility, BookingData::from($data));
 
         return response()->json($booking->load('facility'), 201);
     }

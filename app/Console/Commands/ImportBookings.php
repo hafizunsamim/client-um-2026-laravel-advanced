@@ -2,18 +2,20 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Booking;
+use App\Actions\CreateBooking;
+use App\Data\BookingData;
 use App\Models\Facility;
 use App\Models\User;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Validation\ValidationException;
 
 #[Signature('bookings:import {file : CSV with facility,email,starts_at,ends_at,purpose,attendees}')]
 #[Description('Import bookings from a CSV export of the old booking spreadsheet')]
 class ImportBookings extends Command
 {
-    public function handle(): int
+    public function handle(CreateBooking $createBooking): int
     {
         $handle = fopen($this->argument('file'), 'r');
 
@@ -38,16 +40,14 @@ class ImportBookings extends Command
                 continue;
             }
 
-            Booking::create([
-                'tenant_id' => $facility->tenant_id,
-                'facility_id' => $facility->id,
-                'user_id' => $user->id,
-                'starts_at' => $data['starts_at'],
-                'ends_at' => $data['ends_at'],
-                'purpose' => $data['purpose'],
-                'attendees' => (int) $data['attendees'],
-                'status' => 'approved',
-            ]);
+            try {
+                $createBooking->handle($user, $facility, BookingData::from($data), 'approved');
+            } catch (ValidationException $e) {
+                // One bad row is reported and skipped; the rest of the file still goes in.
+                $this->warn("Skipped {$data['starts_at']} at {$facility->name}: ".$e->validator->errors()->first());
+
+                continue;
+            }
 
             $imported++;
         }
