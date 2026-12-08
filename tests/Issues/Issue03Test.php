@@ -2,50 +2,51 @@
 
 use App\Models\Booking;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 
 uses(RefreshDatabase::class);
 
-it("returns 404 for another faculty's facility and booking on the web", function () {
-    $computing = faculty('Faculty of Computing');
-    $engineering = faculty('Faculty of Engineering');
-    $booking = Booking::factory()->create(['facility_id' => $engineering->room->id, 'user_id' => $engineering->staff->id]);
-
-    $this->actingAs($computing->staff)->get("/facilities/{$engineering->room->uuid}")->assertNotFound();
-    $this->actingAs($computing->staff)->get("/bookings/{$booking->uuid}")->assertNotFound();
+beforeEach(function () {
+    $this->travelTo('2026-03-09 08:00');
+    config(['queue.default' => 'database']);
 });
 
-it("returns 404 for another faculty's booking through the api", function () {
-    $computing = faculty('Faculty of Computing');
-    $engineering = faculty('Faculty of Engineering');
-    $booking = Booking::factory()->create(['facility_id' => $engineering->room->id, 'user_id' => $engineering->staff->id]);
+it('leaves one booking and one email when the campus calendar fails and the person tries again', function (string $door) {
+    $f = faculty();
+    Mail::fake();
+    Http::fake(['*/events' => Http::sequence()->push(['error' => 'down'], 503)->whenEmpty(Http::response(['id' => 'cal-1'], 201))]);
 
-    $this->actingAs($computing->staff, 'sanctum')
-        ->getJson("/api/v1/bookings/{$booking->uuid}")
-        ->assertNotFound();
-});
+    $book = fn () => $door === 'web'
+        ? $this->actingAs($f->staff)->post('/bookings', bookingPayload($f->room))
+        : $this->actingAs($f->staff, 'sanctum')->postJson('/api/v1/bookings', bookingPayload($f->room));
 
-it("counts only the faculty's own bookings in the nightly usage report", function () {
-    $this->travelTo('2026-03-10 06:00');
-    $computing = faculty('Faculty of Computing');
-    $engineering = faculty('Faculty of Engineering');
+    $first = $book();
 
-    foreach ([[$computing, 2], [$engineering, 3]] as [$faculty, $count]) {
-        Booking::factory()->count($count)->sequence(fn ($sequence) => [
-            'starts_at' => '2026-03-09 '.(9 + $sequence->index).':00',
-            'ends_at' => '2026-03-09 '.(10 + $sequence->index).':00',
-        ])->create(['facility_id' => $faculty->room->id, 'user_id' => $faculty->staff->id]);
+    expect($first->status())->toBeLessThan(500);
+
+    if (Booking::count() === 0) {
+        $book();
     }
 
-    Mail::fake();
+    workQueues();
 
-    $this->artisan('reports:usage')->assertSuccessful();
+    expect(Booking::count())->toBe(1)
+        ->and(mailTo($f->staff->email))->toHaveCount(1);
+})->with(['web', 'api']);
 
-    $computingReport = mailTo($computing->admin->email);
-    $engineeringReport = mailTo($engineering->admin->email);
+it('writes to the log instead of calling the campus calendar when the driver is log', function () {
+    config(['services.calendar.driver' => 'log']);
+    $f = faculty();
+    fakeCalendar();
+    $lines = new ArrayObject;
+    Event::listen(fn (MessageLogged $event) => $lines->append($event->message.' '.json_encode($event->context)));
 
-    expect($computingReport)->toHaveCount(1)
-        ->and($computingReport->first()->render())->toContain('2 bookings')
-        ->and($engineeringReport)->toHaveCount(1)
-        ->and($engineeringReport->first()->render())->toContain('3 bookings');
+    $this->actingAs($f->staff)->post('/bookings', bookingPayload($f->room))->assertRedirect();
+    workQueues();
+
+    Http::assertNothingSent();
+    expect(collect($lines)->contains(fn (string $line) => str_contains($line, Booking::sole()->uuid)))->toBeTrue();
 });

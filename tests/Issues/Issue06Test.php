@@ -1,57 +1,44 @@
 <?php
 
-use App\Models\Booking;
-use App\Models\Tenant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Collection;
 
 uses(RefreshDatabase::class);
 
-beforeEach(function () {
-    $this->travelTo('2026-03-09 08:00');
-    fakeCalendar();
+// The test client reuses one application for every request in a test, as Octane does.
+
+it('shows each faculty its own name and rooms on consecutive web requests', function () {
+    $computing = faculty('Faculty of Computing');
+    $engineering = faculty('Faculty of Engineering');
+
+    $this->actingAs($computing->staff)
+        ->get('/facilities')
+        ->assertOk()
+        ->assertSee('Faculty of Computing')
+        ->assertSee($computing->room->name);
+
+    $this->actingAs($engineering->staff)
+        ->get('/facilities')
+        ->assertOk()
+        ->assertSee('Faculty of Engineering')
+        ->assertSee($engineering->room->name)
+        ->assertDontSee('Faculty of Computing')
+        ->assertDontSee($computing->room->name);
 });
 
-/**
- * Broadcasts sent on a faculty's channel, private or presence.
- */
-function facultyBroadcasts(Tenant $tenant): Collection
-{
-    return broadcastsOn("private-tenant.{$tenant->uuid}")->merge(broadcastsOn("presence-tenant.{$tenant->uuid}"));
-}
+it('gives each faculty its own facilities on consecutive api requests', function () {
+    $computing = faculty('Faculty of Computing');
+    $engineering = faculty('Faculty of Engineering');
 
-it("broadcasts a new booking on the faculty's channel", function () {
-    $f = faculty();
-    $other = faculty('Faculty of Engineering');
+    $this->actingAs($computing->staff, 'sanctum')
+        ->getJson('/api/v1/facilities')
+        ->assertOk()
+        ->assertJsonPath('faculty', 'Faculty of Computing')
+        ->assertJsonFragment(['uuid' => $computing->room->uuid]);
 
-    $this->actingAs($f->staff)->post('/bookings', bookingPayload($f->room))->assertSessionHasNoErrors();
-
-    $broadcasts = facultyBroadcasts($f->tenant);
-
-    expect($broadcasts)->not->toBeEmpty()
-        ->and(json_encode($broadcasts->first()['payload']))->toContain(Booking::sole()->uuid)
-        ->and(facultyBroadcasts($other->tenant))->toBeEmpty();
-});
-
-it("broadcasts a cancellation on the faculty's channel", function () {
-    $f = faculty();
-    $booking = Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create([
-        'facility_id' => $f->room->id, 'user_id' => $f->staff->id,
-    ]);
-
-    $this->actingAs($f->staff)->post("/bookings/{$booking->uuid}/cancel")->assertRedirect();
-
-    $broadcasts = facultyBroadcasts($f->tenant);
-
-    expect($broadcasts)->not->toBeEmpty()
-        ->and(json_encode($broadcasts->last()['payload']))->toContain($booking->uuid);
-});
-
-it("lets only the faculty's own users join its channel", function () {
-    $f = faculty();
-    $other = faculty('Faculty of Engineering');
-    $join = ['channel_name' => "private-tenant.{$f->tenant->uuid}", 'socket_id' => '1234.5678'];
-
-    $this->actingAs($f->student)->post('/broadcasting/auth', $join)->assertOk();
-    $this->actingAs($other->staff)->post('/broadcasting/auth', $join)->assertForbidden();
+    $this->actingAs($engineering->staff, 'sanctum')
+        ->getJson('/api/v1/facilities')
+        ->assertOk()
+        ->assertJsonPath('faculty', 'Faculty of Engineering')
+        ->assertJsonFragment(['uuid' => $engineering->room->uuid])
+        ->assertJsonMissing(['uuid' => $computing->room->uuid]);
 });

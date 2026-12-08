@@ -1,63 +1,76 @@
 <?php
 
 use App\Models\Booking;
-use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 
-// The racing requests run in separate processes, so test data has to be committed.
-uses(DatabaseTruncation::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
     $this->travelTo('2026-03-09 08:00');
+    config(['queue.default' => 'database']);
+});
+
+function workTheQueue(): void
+{
+    test()->artisan('queue:work', ['--stop-when-empty' => true, '--tries' => 3]);
+}
+
+it('confirms a booking without sending mail or calling the calendar during the request', function () {
+    $f = faculty();
+    Mail::fake();
     fakeCalendar();
+
+    $this->actingAs($f->staff)
+        ->post('/bookings', bookingPayload($f->room))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    expect(Mail::sent(fn (Mailable $mail) => true))->toBeEmpty();
+    Http::assertNothingSent();
+
+    workTheQueue();
+
+    expect(mailTo($f->staff->email))->toHaveCount(1);
+    Http::assertSentCount(1);
 });
 
-afterEach(fn () => emptyTables());
-
-it('lets exactly one of two simultaneous bookings for the same slot through', function () {
+it('keeps the booking and retries the calendar when the calendar is down', function () {
     $f = faculty();
-    $payload = bookingPayload($f->room);
+    Mail::fake();
+    Http::fake(['*/events' => Http::sequence()
+        ->push(['message' => 'Service unavailable'], 503)
+        ->push(['id' => 'cal-1'], 201)]);
 
-    $book = function (User $user) use ($payload): bool {
-        $response = $this->actingAs($user)->post('/bookings', $payload);
+    $this->actingAs($f->staff)
+        ->post('/bookings', bookingPayload($f->room))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
 
-        return $response->isRedirect() && ! session()->has('errors');
-    };
+    expect(Booking::count())->toBe(1);
 
-    $results = concurrently(fn () => $book($f->staff), fn () => $book($f->student));
+    workTheQueue();
+    $this->travel(1)->hour();
+    workTheQueue();
 
-    expect(Booking::where('facility_id', $f->room->id)->active()->count())->toBe(1)
-        ->and(array_filter($results, fn ($succeeded) => $succeeded === true))->toHaveCount(1);
+    Http::assertSentCount(2);
+    expect(Booking::sole()->status)->toBe('pending');
 });
 
-it('serves the dashboard stats from cache on repeat visits', function () {
+it('sends each reminder once when the reminder command runs twice', function () {
     $f = faculty();
-    Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
+    Booking::factory()->at('2026-03-09 14:00', '2026-03-09 15:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
+    Booking::factory()->at('2026-03-09 19:00', '2026-03-09 20:00')->create(['facility_id' => $f->hall->id, 'user_id' => $f->student->id]);
+    Mail::fake();
 
-    $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
+    $this->artisan('bookings:send-reminders')->assertSuccessful();
+    workTheQueue();
+    $this->travel(1)->hour();
+    $this->artisan('bookings:send-reminders')->assertSuccessful();
+    workTheQueue();
 
-    $queries = bookingQueriesDuring(function () use ($f) {
-        $response = $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
-        expect(dashboardStat($response, 'Bookings this week'))->toBe(1);
-    });
-
-    expect($queries)->toBe(0);
-});
-
-it('shows correct dashboard stats right after a new booking', function () {
-    $f = faculty();
-    Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
-
-    $before = $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
-    expect(dashboardStat($before, 'Bookings this week'))->toBe(1);
-
-    $this->actingAs($f->admin)
-        ->post('/bookings', bookingPayload($f->room, '2026-03-11 10:00', '2026-03-11 11:00'))
-        ->assertSessionHasNoErrors();
-
-    $after = $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
-    expect(dashboardStat($after, 'Bookings this week'))->toBe(2);
-
-    $queries = bookingQueriesDuring(fn () => $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk());
-    expect($queries)->toBe(0);
+    expect(mailTo($f->staff->email))->toHaveCount(1)
+        ->and(mailTo($f->student->email))->toHaveCount(1);
 });

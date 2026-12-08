@@ -6,20 +6,16 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::table('bookings', function (Blueprint $table) {
+            // The week calendar: some facilities, one date range.
             $table->index(['facility_id', 'starts_at']);
+            // The usage export: one faculty, in date order.
             $table->index(['tenant_id', 'starts_at']);
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::table('bookings', function (Blueprint $table) {

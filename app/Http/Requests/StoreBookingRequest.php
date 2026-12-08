@@ -2,12 +2,12 @@
 
 namespace App\Http\Requests;
 
-use App\Models\Booking;
 use App\Models\Facility;
-use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Validator;
 
+/**
+ * Checks the shape of the form only. Opening hours, capacity and clashes are checked in CreateBooking.
+ */
 class StoreBookingRequest extends FormRequest
 {
     public function authorize(): bool
@@ -26,42 +26,6 @@ class StoreBookingRequest extends FormRequest
             'ends_at' => ['required', 'date', 'after:starts_at'],
             'purpose' => ['required', 'string', 'max:255'],
             'attendees' => ['required', 'integer', 'min:1'],
-        ];
-    }
-
-    /**
-     * @return array<int, callable>
-     */
-    public function after(): array
-    {
-        return [
-            function (Validator $validator): void {
-                if ($validator->errors()->isNotEmpty()) {
-                    return;
-                }
-
-                $facility = $this->facility();
-                $start = CarbonImmutable::parse($this->input('starts_at'));
-                $end = CarbonImmutable::parse($this->input('ends_at'));
-
-                if (! $facility->isOpenBetween($start, $end)) {
-                    $validator->errors()->add('starts_at', 'The facility is closed at that time.');
-
-                    return;
-                }
-
-                if ((int) $this->input('attendees') > $facility->capacity) {
-                    $validator->errors()->add('attendees', "The facility only fits {$facility->capacity} people.");
-
-                    return;
-                }
-
-                $taken = Booking::overlapping($facility->id, $start->toDateTimeString(), $end->toDateTimeString())->exists();
-
-                if ($taken) {
-                    $validator->errors()->add('starts_at', 'That time slot is already booked.');
-                }
-            },
         ];
     }
 

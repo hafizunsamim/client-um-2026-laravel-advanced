@@ -40,7 +40,7 @@
                 </th>
                 @foreach ($days as $day)
                     @php
-                        $dayBookings = $bookings->get($facility->id.'|'.$day->toDateString(),collect());
+                        $dayBookings = $bookings->get($facility->id.'|'.$day->toDateString(), collect());
                         $bookedHours = $dayBookings->sum(fn ($b) => $b->starts_at->diffInMinutes($b->ends_at) / 60);
                     @endphp
                     <td @class(['today' => $day->isToday()])>

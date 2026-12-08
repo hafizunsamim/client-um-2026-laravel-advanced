@@ -4,10 +4,11 @@ Facility booking for a university: faculties, buildings, rooms, labs, halls and 
 book a slot, faculty admins approve it. There is a web app and an API for the mobile app.
 
 This is the lab app for **Web Application Development with Laravel: Advanced Level** (Universiti Malaya).
-Users have reported ten problems with it. Each one has a GitHub issue, a lab page and a set of failing tests.
+Users have reported thirteen problems with it. Each one has a GitHub issue, a lab page and a set of failing tests.
 Your job during the week is to fix them.
 
-> The repository contains the problems only. There are no solutions in it, on any branch.
+> `main` starts with the problems only. The answer to an issue is added after it is taught, one commit per issue.
+> Answered so far: Issues 1, 2 and 3.
 
 ## Setup
 
@@ -73,16 +74,19 @@ curl -s -X POST http://localhost:8000/api/v1/tokens \
 
 | # | Day | What users report |
 |---|---|---|
-| 1 | 1 AM | Bookings made from the API ignore opening hours |
-| 2 | 1 PM | The availability calendar takes ages to load |
-| 3 | 2 AM | Engineering staff can see Computing's rooms |
-| 4 | 2 PM | The mobile app API leaks data and makes duplicates |
-| 5 | 3 AM | Booking a room takes three seconds |
-| 6 | 3 PM | Two people see the same room as free |
-| 7 | 4 AM | Under Octane the header shows the wrong faculty |
-| 8 | 4 PM | Two people booked the same room at the same time |
-| 9 | 5 AM | The test suite fails on Fridays and sometimes at random |
-| 10 | 5 PM | When a booking is cancelled, the slot just sits empty |
+| 1 | 1 | Bookings made from the API ignore opening hours |
+| 2 | 1 | The availability calendar takes ages to load |
+| 3 | 2 | When the campus calendar is down, bookings are left half-made |
+| 4 | 2 | Engineering staff can see Computing's rooms |
+| 5 | 2 | Nobody knows who approved it, or why it was rejected |
+| 6 | 3 | Under Octane the header shows the wrong faculty |
+| 7 | 3 | Two people booked the same room at the same time |
+| 8 | 4 | Booking a room takes three seconds |
+| 9 | 4 | One bad address, and nobody got the report |
+| 10 | 5 | The mobile app API leaks data and makes duplicates |
+| 11 | 5 | The test suite fails on Fridays and sometimes at random |
+| 12 | Bonus | Two people see the same room as free |
+| 13 | Bonus | When a booking is cancelled, the slot just sits empty |
 
 Each issue has its tests in `tests/Issues/IssueNNTest.php`. They describe what the app should do, so they are
 red until the issue is fixed. Run one issue's tests with:
@@ -95,12 +99,23 @@ php artisan test --filter=Issue03
 |---|---|
 | Don't change the issue tests | Change the app until they pass. Any fix that makes them green is a valid fix. |
 | Keep the rest green | `php artisan test --testsuite=Feature` must stay green while you work. |
-| Issues are independent | You can work on Issue 4 without having fixed Issue 3. |
+| Issues are independent | You can work on Issue 5 without having fixed Issue 4. |
 
 At the start, `php artisan test` shows the issue tests red and everything in `tests/Feature` green.
-(Issue 9 is about that suite: on some days, or without the calendar service running, part of it goes red.)
+(Issue 11 is about that suite: on some days, or without the calendar service running, part of it goes red.)
 
-Issue 8 and 10 tests fork processes, so they need the `pcntl` extension.
+Issue 7 and 13 tests fork processes, so they need the `pcntl` extension.
+
+## Load test
+
+With the app running on port 8000, five people open the admin dashboard for 20 seconds:
+
+```bash
+docker run --rm -i grafana/k6 run - < tests/load/dashboard.js
+```
+
+On Linux add `--add-host=host.docker.internal:host-gateway` after `-i`. If k6 is installed:
+`k6 run -e BASE=http://localhost:8000 tests/load/dashboard.js`.
 
 ## Composer scripts
 

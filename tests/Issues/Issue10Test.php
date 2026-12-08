@@ -1,106 +1,90 @@
 <?php
 
 use App\Models\Booking;
-use App\Models\Facility;
-use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
-use Tests\Support\RecordingBroadcaster;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
-// The race test runs requests in separate processes, so test data has to be committed.
-uses(DatabaseTruncation::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
     $this->travelTo('2026-03-09 08:00');
     fakeCalendar();
 });
 
-afterEach(fn () => emptyTables());
-
 /**
- * @return array<string, string>
+ * Every key in a decoded JSON document, at any depth.
+ *
+ * @return array<int, string>
  */
-function tuesdayTenToEleven(Facility $facility): array
+function jsonKeys(mixed $data): array
 {
-    return ['facility' => $facility->uuid, 'starts_at' => '2026-03-10 10:00', 'ends_at' => '2026-03-10 11:00'];
+    if (! is_array($data)) {
+        return [];
+    }
+
+    $keys = [];
+    foreach ($data as $key => $value) {
+        if (is_string($key)) {
+            $keys[] = $key;
+        }
+        array_push($keys, ...jsonKeys($value));
+    }
+
+    return $keys;
 }
 
-function bookedSlot(object $faculty): Booking
-{
-    return Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create([
-        'facility_id' => $faculty->room->id, 'user_id' => $faculty->staff->id,
-    ]);
-}
-
-/**
- * @return Collection<int, Booking>
- */
-function slotHolders(Facility $facility): Collection
-{
-    return Booking::where('facility_id', $facility->id)
-        ->where('starts_at', '2026-03-10 10:00:00')
-        ->active()
-        ->get();
-}
-
-it('lets a user join the waitlist for a taken slot', function () {
+it('refuses api requests without a token', function () {
     $f = faculty();
-    bookedSlot($f);
+    $booking = Booking::factory()->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
 
-    $this->actingAs($f->student)
-        ->post('/waitlist', tuesdayTenToEleven($f->room))
-        ->assertSessionHasNoErrors()
-        ->assertRedirect();
-
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id, 'facility_id' => $f->room->id]);
+    $this->getJson('/api/v1/bookings')->assertUnauthorized();
+    $this->getJson("/api/v1/bookings/{$booking->uuid}")->assertUnauthorized();
 });
 
-it('gives a cancelled slot to the first in line and tells them by email and in realtime', function () {
+it("exposes no internal ids and no other person's email", function () {
     $f = faculty();
-    $booking = bookedSlot($f);
-    $first = User::factory()->create(['tenant_id' => $f->tenant->id]);
+    $mine = Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
+    Booking::factory()->at('2026-03-10 12:00', '2026-03-10 13:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->student->id]);
 
-    $this->actingAs($first)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors();
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors();
+    $responses = [
+        $this->actingAs($f->staff, 'sanctum')->getJson('/api/v1/bookings')->assertOk(),
+        $this->actingAs($f->staff, 'sanctum')->getJson("/api/v1/bookings/{$mine->uuid}")->assertOk(),
+        $this->actingAs($f->staff, 'sanctum')->postJson('/api/v1/bookings', bookingPayload($f->room, '2026-03-11 10:00', '2026-03-11 11:00'))->assertCreated(),
+    ];
 
-    Mail::fake();
-    RecordingBroadcaster::$broadcasts = [];
+    foreach ($responses as $response) {
+        $keys = jsonKeys($response->json());
 
-    $this->actingAs($f->staff)->post("/bookings/{$booking->uuid}/cancel")->assertRedirect();
-
-    expect(slotHolders($f->room)->pluck('user_id')->all())->toBe([$first->id])
-        ->and(mailTo($first->email))->not->toBeEmpty()
-        ->and(broadcastsOn("private-users.{$first->uuid}"))->not->toBeEmpty();
-
-    $this->assertDatabaseMissing('waitlist_entries', ['user_id' => $first->id]);
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id]);
+        expect($keys)->not->toContain('id')
+            ->and(array_filter($keys, fn (string $key) => str_ends_with($key, '_id')))->toBeEmpty()
+            ->and($response->getContent())->not->toContain($f->student->email);
+    }
 });
 
-it('keeps waitlists inside their own faculty', function () {
+it('creates one booking for a repeated Idempotency-Key and replays the first response', function () {
     $f = faculty();
-    $other = faculty('Faculty of Engineering');
-    bookedSlot($f);
+    $payload = bookingPayload($f->room);
 
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors()->assertRedirect();
-    $this->actingAs($other->staff)->post('/waitlist', tuesdayTenToEleven($f->room))->assertNotFound();
+    $first = $this->actingAs($f->staff, 'sanctum')
+        ->withHeader('Idempotency-Key', 'b7f1c2de-0001-4a5e-9c1b-3f4e5a6b7c8d')
+        ->postJson('/api/v1/bookings', $payload)
+        ->assertCreated();
 
-    expect(DB::table('waitlist_entries')->count())->toBe(1);
+    $second = $this->actingAs($f->staff, 'sanctum')
+        ->withHeader('Idempotency-Key', 'b7f1c2de-0001-4a5e-9c1b-3f4e5a6b7c8d')
+        ->postJson('/api/v1/bookings', $payload);
+
+    expect(Booking::count())->toBe(1)
+        ->and($second->status())->toBe($first->status())
+        ->and($second->json())->toBe($first->json());
 });
 
-it('never gives the slot out twice when cancellations race', function () {
+it('throttles the 61st request in a minute', function () {
+    $this->freezeTime();
     $f = faculty();
-    $booking = bookedSlot($f);
-    $first = User::factory()->create(['tenant_id' => $f->tenant->id]);
 
-    $this->actingAs($first)->post('/waitlist', tuesdayTenToEleven($f->room));
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room));
+    for ($i = 1; $i <= 60; $i++) {
+        $this->actingAs($f->staff, 'sanctum')->getJson('/api/v1/bookings')->assertOk();
+    }
 
-    $cancel = fn () => $this->actingAs($f->staff)->post("/bookings/{$booking->uuid}/cancel")->status();
-
-    concurrently($cancel, $cancel);
-
-    expect(slotHolders($f->room)->pluck('user_id')->all())->toBe([$first->id]);
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id]);
+    $this->actingAs($f->staff, 'sanctum')->getJson('/api/v1/bookings')->assertTooManyRequests();
 });

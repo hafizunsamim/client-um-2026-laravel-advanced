@@ -1,44 +1,63 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\Booking;
+use App\Models\User;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 
-uses(RefreshDatabase::class);
+// The racing requests run in separate processes, so test data has to be committed.
+uses(DatabaseTruncation::class);
 
-// The test client reuses one application for every request in a test, as Octane does.
-
-it('shows each faculty its own name and rooms on consecutive web requests', function () {
-    $computing = faculty('Faculty of Computing');
-    $engineering = faculty('Faculty of Engineering');
-
-    $this->actingAs($computing->staff)
-        ->get('/facilities')
-        ->assertOk()
-        ->assertSee('Faculty of Computing')
-        ->assertSee($computing->room->name);
-
-    $this->actingAs($engineering->staff)
-        ->get('/facilities')
-        ->assertOk()
-        ->assertSee('Faculty of Engineering')
-        ->assertSee($engineering->room->name)
-        ->assertDontSee('Faculty of Computing')
-        ->assertDontSee($computing->room->name);
+beforeEach(function () {
+    $this->travelTo('2026-03-09 08:00');
+    fakeCalendar();
 });
 
-it('gives each faculty its own facilities on consecutive api requests', function () {
-    $computing = faculty('Faculty of Computing');
-    $engineering = faculty('Faculty of Engineering');
+afterEach(fn () => emptyTables());
 
-    $this->actingAs($computing->staff, 'sanctum')
-        ->getJson('/api/v1/facilities')
-        ->assertOk()
-        ->assertJsonPath('faculty', 'Faculty of Computing')
-        ->assertJsonFragment(['uuid' => $computing->room->uuid]);
+it('lets exactly one of two simultaneous bookings for the same slot through', function () {
+    $f = faculty();
+    $payload = bookingPayload($f->room);
 
-    $this->actingAs($engineering->staff, 'sanctum')
-        ->getJson('/api/v1/facilities')
-        ->assertOk()
-        ->assertJsonPath('faculty', 'Faculty of Engineering')
-        ->assertJsonFragment(['uuid' => $engineering->room->uuid])
-        ->assertJsonMissing(['uuid' => $computing->room->uuid]);
+    $book = function (User $user) use ($payload): bool {
+        $response = $this->actingAs($user)->post('/bookings', $payload);
+
+        return $response->isRedirect() && ! session()->has('errors');
+    };
+
+    $results = concurrently(fn () => $book($f->staff), fn () => $book($f->student));
+
+    expect(Booking::where('facility_id', $f->room->id)->active()->count())->toBe(1)
+        ->and(array_filter($results, fn ($succeeded) => $succeeded === true))->toHaveCount(1);
+});
+
+it('serves the dashboard stats from cache on repeat visits', function () {
+    $f = faculty();
+    Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
+
+    $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
+
+    $queries = bookingQueriesDuring(function () use ($f) {
+        $response = $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
+        expect(dashboardStat($response, 'Bookings this week'))->toBe(1);
+    });
+
+    expect($queries)->toBe(0);
+});
+
+it('shows correct dashboard stats right after a new booking', function () {
+    $f = faculty();
+    Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
+
+    $before = $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
+    expect(dashboardStat($before, 'Bookings this week'))->toBe(1);
+
+    $this->actingAs($f->admin)
+        ->post('/bookings', bookingPayload($f->room, '2026-03-11 10:00', '2026-03-11 11:00'))
+        ->assertSessionHasNoErrors();
+
+    $after = $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk();
+    expect(dashboardStat($after, 'Bookings this week'))->toBe(2);
+
+    $queries = bookingQueriesDuring(fn () => $this->actingAs($f->admin)->get('/admin/dashboard')->assertOk());
+    expect($queries)->toBe(0);
 });

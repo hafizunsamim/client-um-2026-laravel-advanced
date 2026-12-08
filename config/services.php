@@ -19,6 +19,7 @@ return [
     ],
 
     'calendar' => [
+        'driver' => env('CALENDAR_DRIVER', 'http'), // http or log
         'url' => env('CALENDAR_URL', 'http://localhost:8089'),
     ],
 
@@ -37,6 +38,11 @@ return [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
+    ],
+
+    // Who hears about the nightly jobs.
+    'operations' => [
+        'email' => env('OPERATIONS_EMAIL', 'ops@tempah.example.test'),
     ],
 
 ];

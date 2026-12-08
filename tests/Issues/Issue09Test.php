@@ -1,67 +1,54 @@
 <?php
 
-use Illuminate\Process\ProcessResult;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Process;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
-// Runs the `nightly` group in a fresh process: on a fixed date, with no network,
-// against its own database and a clean storage folder, like a new CI machine.
+uses(RefreshDatabase::class);
 
-/**
- * @param  array<int, string>  $arguments
- */
-function runNightly(string $today, array $arguments = []): ProcessResult
-{
-    $storage = sys_get_temp_dir().'/tempah-ci-'.bin2hex(random_bytes(4));
-    foreach (['app/private', 'app/public', 'framework/cache/data', 'framework/sessions', 'framework/testing', 'framework/views', 'logs'] as $dir) {
-        mkdir("{$storage}/{$dir}", 0777, true);
-    }
-
-    $database = 'tempah_test_nightly'.(getenv('TEST_TOKEN') ? '_'.getenv('TEST_TOKEN') : '');
-    if (DB::select('select 1 from pg_database where datname = ?', [$database]) === []) {
-        DB::statement("CREATE DATABASE \"{$database}\"");
-    }
-
-    return Process::path(base_path())
-        ->timeout(300)
-        ->env([
-            'TEST_TODAY' => $today,
-            'CALENDAR_URL' => 'http://127.0.0.1:9',
-            'LARAVEL_STORAGE_PATH' => $storage,
-            'DB_DATABASE' => $database,
-            'XDEBUG_MODE' => 'off',
-            'TEST_TOKEN' => false,
-            'LARAVEL_PARALLEL_TESTING' => false,
-            'PARATEST' => false,
-        ])
-        ->run([PHP_BINARY, 'vendor/bin/pest', '--group=nightly', '--no-coverage', ...$arguments]);
-}
-
-it('passes the nightly suite on a Friday with no network', function () {
-    $run = runNightly('2026-03-13');
-
-    expect($run->exitCode())->toBe(0, $run->output().$run->errorOutput());
+beforeEach(function () {
+    $this->travelTo('2026-03-10 06:00');
+    config(['queue.default' => 'database']);
 });
 
-it('passes the nightly suite on a Sunday with no network', function () {
-    $run = runNightly('2026-03-15');
+it('sends every admin the report exactly once when the mail server fails for a moment', function () {
+    $f = faculty();
+    $second = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $third = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $delivered = unreliableMailServer([$second->email => 1]);
 
-    expect($run->exitCode())->toBe(0, $run->output().$run->errorOutput());
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
+
+    $to = collect($delivered)->pluck('to');
+
+    foreach ([$f->admin, $second, $third] as $admin) {
+        expect($to->filter(fn ($email) => $email === $admin->email))->toHaveCount(1);
+    }
 });
 
-it('passes every nightly test on its own, in any order', function () {
-    $list = tempnam(sys_get_temp_dir(), 'tests').'.xml';
-    runNightly('2026-03-11', ['--list-tests-xml='.$list]);
-    $tests = collect(simplexml_load_file($list)->xpath('//*[local-name()="testMethod"]'))
-        ->map(fn (SimpleXMLElement $test) => str_replace('_', '.', substr((string) $test['name'], strlen('__pest_evaluable_'))))
-        ->filter()
-        ->values();
+it('still sends the other reports when one address never works', function () {
+    $f = faculty();
+    $second = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $delivered = unreliableMailServer([$f->admin->email => 1000]);
 
-    expect($tests)->not->toBeEmpty();
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
 
-    foreach ($tests as $test) {
-        $run = runNightly('2026-03-11', ['--filter='.$test.'$']);
+    expect(collect($delivered)->pluck('to')->filter(fn ($email) => $email === $second->email))->toHaveCount(1);
+});
 
-        expect($run->exitCode())->toBe(0, "{$test} fails on its own:\n".$run->output());
-    }
+it('tells operations once, at the end, how many reports were sent and how many failed', function () {
+    $computing = faculty('Faculty of Computing');
+    $engineering = faculty('Faculty of Engineering');
+    User::factory()->admin()->create(['tenant_id' => $engineering->tenant->id]);
+    $delivered = unreliableMailServer([$computing->admin->email => 1000]);
+
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
+
+    $summaries = collect($delivered)->where('to', config('services.operations.email'))->values();
+
+    expect($summaries)->toHaveCount(1)
+        ->and(strip_tags($summaries[0]['body']))->toContain('2 sent')->toContain('1 failed')
+        ->and(collect($delivered)->last()['to'])->toBe(config('services.operations.email'));
 });

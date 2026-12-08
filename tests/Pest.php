@@ -5,9 +5,13 @@ use App\Models\Facility;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -210,4 +214,50 @@ function bookingQueriesDuring(Closure $callback): int
     DB::disableQueryLog();
 
     return $queries->count();
+}
+
+/**
+ * A mail server that refuses some people: ['ali@example.test' => 1] fails the first attempt only.
+ *
+ * @param  array<string, int>  $refusals
+ * @return ArrayObject<int, array{to: string, body: string}> every mail that did get through
+ */
+function unreliableMailServer(array $refusals): ArrayObject
+{
+    $delivered = new ArrayObject;
+    $left = new ArrayObject($refusals);
+
+    Event::listen(function (MessageSending $event) use ($left) {
+        $to = $event->message->getTo()[0]->getAddress();
+
+        if (($left[$to] ?? 0) > 0) {
+            $left[$to]--;
+
+            throw new RuntimeException("The mail server refused {$to}.");
+        }
+    });
+
+    Event::listen(fn (MessageSent $event) => $delivered->append([
+        'to' => $event->message->getTo()[0]->getAddress(),
+        'body' => (string) $event->message->getHtmlBody(),
+    ]));
+
+    return $delivered;
+}
+
+/**
+ * Works through every waiting job on every queue, letting time pass between retries.
+ */
+function workQueues(): void
+{
+    for ($round = 0; $round < 12 && DB::table('jobs')->exists(); $round++) {
+        Artisan::call('queue:work', [
+            'connection' => 'database',
+            '--queue' => DB::table('jobs')->distinct()->pluck('queue')->implode(','),
+            '--stop-when-empty' => true,
+            '--sleep' => 0,
+        ]);
+
+        test()->travel(1)->hours();
+    }
 }
