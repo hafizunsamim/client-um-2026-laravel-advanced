@@ -19,6 +19,12 @@ class SendUsageReport implements ShouldQueue
 
     public function handle(): void
     {
+        // A queued job has no request and no logged-in user, so it sets the faculty itself.
+        $this->tenant->execute(fn () => $this->send());
+    }
+
+    private function send(): void
+    {
         $date = CarbonImmutable::parse($this->date);
 
         $bookings = Booking::whereDate('starts_at', $date)->active()->count();

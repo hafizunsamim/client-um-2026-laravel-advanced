@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasUuid;
 use Carbon\CarbonImmutable;
 use Database\Factories\BookingFactory;
@@ -29,7 +30,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Booking extends Model
 {
     /** @use HasFactory<BookingFactory> */
-    use HasFactory, HasUuid;
+    use BelongsToTenant, HasFactory, HasUuid;
 
     public const ACTIVE = ['pending', 'approved'];
 

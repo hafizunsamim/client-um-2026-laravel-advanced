@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasUuid;
 use Carbon\CarbonInterface;
 use Database\Factories\FacilityFactory;
@@ -25,7 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Facility extends Model
 {
     /** @use HasFactory<FacilityFactory> */
-    use HasFactory, HasUuid;
+    use BelongsToTenant, HasFactory, HasUuid;
 
     public const TYPES = ['room', 'lab', 'hall', 'court'];
 

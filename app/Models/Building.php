@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasUuid;
 use Database\Factories\BuildingFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Building extends Model
 {
     /** @use HasFactory<BuildingFactory> */
-    use HasFactory, HasUuid;
+    use BelongsToTenant, HasFactory, HasUuid;
 
     protected $fillable = ['tenant_id', 'name'];
 
