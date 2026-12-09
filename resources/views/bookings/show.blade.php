@@ -16,6 +16,23 @@
     </table>
 </div>
 
+@if ($booking->transitions->isNotEmpty())
+    <h2>History</h2>
+    <table>
+        <thead><tr><th>When</th><th>Who</th><th>Change</th><th>Reason</th></tr></thead>
+        <tbody>
+        @foreach ($booking->transitions as $change)
+            <tr>
+                <td>{{ $change->created_at->format('D j M, H:i') }}</td>
+                <td>{{ $change->user->name }}</td>
+                <td>{{ ucfirst($change->from) }} → {{ ucfirst($change->to) }}</td>
+                <td>{{ $change->reason ?? '–' }}</td>
+            </tr>
+        @endforeach
+        </tbody>
+    </table>
+@endif
+
 @if ($booking->isActive() && $booking->user_id === auth()->id())
     <form method="POST" action="{{ route('bookings.cancel', $booking) }}">
         @csrf

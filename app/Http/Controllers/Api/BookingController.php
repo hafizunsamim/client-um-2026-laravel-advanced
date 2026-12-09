@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\ChangeBookingStatus;
 use App\Actions\CreateBooking;
 use App\Data\BookingData;
+use App\Enums\BookingStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Facility;
@@ -41,12 +43,14 @@ class BookingController extends Controller
         return response()->json($booking->load('facility'), 201);
     }
 
-    public function cancel(Request $request, Booking $booking): JsonResponse
+    public function cancel(Request $request, Booking $booking, ChangeBookingStatus $changeStatus): JsonResponse
     {
         abort_unless($booking->user_id === $request->user()->id, 403);
 
-        $booking->update(['status' => 'cancelled']);
+        if ($booking->isActive()) {
+            $changeStatus->handle($booking, BookingStatus::Cancelled, $request->user());
+        }
 
-        return response()->json($booking);
+        return response()->json($booking->refresh());
     }
 }

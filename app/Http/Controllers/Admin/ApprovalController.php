@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\ChangeBookingStatus;
+use App\Enums\BookingStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class ApprovalController extends Controller
@@ -21,16 +24,22 @@ class ApprovalController extends Controller
         return view('admin.approvals', compact('bookings'));
     }
 
-    public function approve(Request $request, Booking $booking): RedirectResponse
+    public function approve(Request $request, Booking $booking, ChangeBookingStatus $changeStatus): RedirectResponse
     {
-        $booking->update(['status' => 'approved', 'approved_by' => $request->user()->id]);
+        Gate::authorize('decide', $booking);
+
+        $changeStatus->handle($booking, BookingStatus::Approved, $request->user());
 
         return back()->with('status', 'Booking approved.');
     }
 
-    public function reject(Request $request, Booking $booking): RedirectResponse
+    public function reject(Request $request, Booking $booking, ChangeBookingStatus $changeStatus): RedirectResponse
     {
-        $booking->update(['status' => 'rejected', 'approved_by' => $request->user()->id]);
+        Gate::authorize('decide', $booking);
+
+        $data = $request->validate(['reason' => ['required', 'string', 'max:255']]);
+
+        $changeStatus->handle($booking, BookingStatus::Rejected, $request->user(), $data['reason']);
 
         return back()->with('status', 'Booking rejected.');
     }

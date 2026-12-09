@@ -18,7 +18,7 @@
                 <td class="num">{{ $booking->attendees }}</td>
                 <td class="toolbar">
                     <form method="POST" action="{{ route('admin.approvals.approve', $booking) }}">@csrf<button class="btn" type="submit">Approve</button></form>
-                    <form method="POST" action="{{ route('admin.approvals.reject', $booking) }}">@csrf<button class="btn danger" type="submit">Reject</button></form>
+                    <form method="POST" action="{{ route('admin.approvals.reject', $booking) }}">@csrf<input name="reason" aria-label="Reason to reject" placeholder="Reason" maxlength="255" required><button class="btn danger" type="submit">Reject</button></form>
                 </td>
             </tr>
         @endforeach
