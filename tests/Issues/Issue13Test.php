@@ -1,106 +1,57 @@
 <?php
 
 use App\Models\Booking;
-use App\Models\Facility;
-use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
+use App\Models\Tenant;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
-use Tests\Support\RecordingBroadcaster;
 
-// The race test runs requests in separate processes, so test data has to be committed.
-uses(DatabaseTruncation::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
     $this->travelTo('2026-03-09 08:00');
     fakeCalendar();
 });
 
-afterEach(fn () => emptyTables());
-
 /**
- * @return array<string, string>
+ * Broadcasts sent on a faculty's channel, private or presence.
  */
-function tuesdayTenToEleven(Facility $facility): array
+function facultyBroadcasts(Tenant $tenant): Collection
 {
-    return ['facility' => $facility->uuid, 'starts_at' => '2026-03-10 10:00', 'ends_at' => '2026-03-10 11:00'];
+    return broadcastsOn("private-tenant.{$tenant->uuid}")->merge(broadcastsOn("presence-tenant.{$tenant->uuid}"));
 }
 
-function bookedSlot(object $faculty): Booking
-{
-    return Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create([
-        'facility_id' => $faculty->room->id, 'user_id' => $faculty->staff->id,
-    ]);
-}
-
-/**
- * @return Collection<int, Booking>
- */
-function slotHolders(Facility $facility): Collection
-{
-    return Booking::where('facility_id', $facility->id)
-        ->where('starts_at', '2026-03-10 10:00:00')
-        ->active()
-        ->get();
-}
-
-it('lets a user join the waitlist for a taken slot', function () {
+it("broadcasts a new booking on the faculty's channel", function () {
     $f = faculty();
-    bookedSlot($f);
+    $other = faculty('Faculty of Engineering');
 
-    $this->actingAs($f->student)
-        ->post('/waitlist', tuesdayTenToEleven($f->room))
-        ->assertSessionHasNoErrors()
-        ->assertRedirect();
+    $this->actingAs($f->staff)->post('/bookings', bookingPayload($f->room))->assertSessionHasNoErrors();
 
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id, 'facility_id' => $f->room->id]);
+    $broadcasts = facultyBroadcasts($f->tenant);
+
+    expect($broadcasts)->not->toBeEmpty()
+        ->and(json_encode($broadcasts->first()['payload']))->toContain(Booking::sole()->uuid)
+        ->and(facultyBroadcasts($other->tenant))->toBeEmpty();
 });
 
-it('gives a cancelled slot to the first in line and tells them by email and in realtime', function () {
+it("broadcasts a cancellation on the faculty's channel", function () {
     $f = faculty();
-    $booking = bookedSlot($f);
-    $first = User::factory()->create(['tenant_id' => $f->tenant->id]);
-
-    $this->actingAs($first)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors();
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors();
-
-    Mail::fake();
-    RecordingBroadcaster::$broadcasts = [];
+    $booking = Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create([
+        'facility_id' => $f->room->id, 'user_id' => $f->staff->id,
+    ]);
 
     $this->actingAs($f->staff)->post("/bookings/{$booking->uuid}/cancel")->assertRedirect();
 
-    expect(slotHolders($f->room)->pluck('user_id')->all())->toBe([$first->id])
-        ->and(mailTo($first->email))->not->toBeEmpty()
-        ->and(broadcastsOn("private-users.{$first->uuid}"))->not->toBeEmpty();
+    $broadcasts = facultyBroadcasts($f->tenant);
 
-    $this->assertDatabaseMissing('waitlist_entries', ['user_id' => $first->id]);
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id]);
+    expect($broadcasts)->not->toBeEmpty()
+        ->and(json_encode($broadcasts->last()['payload']))->toContain($booking->uuid);
 });
 
-it('keeps waitlists inside their own faculty', function () {
+it("lets only the faculty's own users join its channel", function () {
     $f = faculty();
     $other = faculty('Faculty of Engineering');
-    bookedSlot($f);
+    $join = ['channel_name' => "private-tenant.{$f->tenant->uuid}", 'socket_id' => '1234.5678'];
 
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room))->assertSessionHasNoErrors()->assertRedirect();
-    $this->actingAs($other->staff)->post('/waitlist', tuesdayTenToEleven($f->room))->assertNotFound();
-
-    expect(DB::table('waitlist_entries')->count())->toBe(1);
-});
-
-it('never gives the slot out twice when cancellations race', function () {
-    $f = faculty();
-    $booking = bookedSlot($f);
-    $first = User::factory()->create(['tenant_id' => $f->tenant->id]);
-
-    $this->actingAs($first)->post('/waitlist', tuesdayTenToEleven($f->room));
-    $this->actingAs($f->student)->post('/waitlist', tuesdayTenToEleven($f->room));
-
-    $cancel = fn () => $this->actingAs($f->staff)->post("/bookings/{$booking->uuid}/cancel")->status();
-
-    concurrently($cancel, $cancel);
-
-    expect(slotHolders($f->room)->pluck('user_id')->all())->toBe([$first->id]);
-    $this->assertDatabaseHas('waitlist_entries', ['user_id' => $f->student->id]);
+    $this->actingAs($f->student)->post('/broadcasting/auth', $join)->assertOk();
+    $this->actingAs($other->staff)->post('/broadcasting/auth', $join)->assertForbidden();
 });

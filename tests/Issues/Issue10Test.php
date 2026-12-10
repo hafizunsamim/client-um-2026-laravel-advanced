@@ -1,90 +1,54 @@
 <?php
 
-use App\Models\Booking;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    $this->travelTo('2026-03-09 08:00');
-    fakeCalendar();
+    $this->travelTo('2026-03-10 06:00');
+    config(['queue.default' => 'database']);
 });
 
-/**
- * Every key in a decoded JSON document, at any depth.
- *
- * @return array<int, string>
- */
-function jsonKeys(mixed $data): array
-{
-    if (! is_array($data)) {
-        return [];
-    }
-
-    $keys = [];
-    foreach ($data as $key => $value) {
-        if (is_string($key)) {
-            $keys[] = $key;
-        }
-        array_push($keys, ...jsonKeys($value));
-    }
-
-    return $keys;
-}
-
-it('refuses api requests without a token', function () {
+it('sends every admin the report exactly once when the mail server fails for a moment', function () {
     $f = faculty();
-    $booking = Booking::factory()->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
+    $second = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $third = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $delivered = unreliableMailServer([$second->email => 1]);
 
-    $this->getJson('/api/v1/bookings')->assertUnauthorized();
-    $this->getJson("/api/v1/bookings/{$booking->uuid}")->assertUnauthorized();
-});
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
 
-it("exposes no internal ids and no other person's email", function () {
-    $f = faculty();
-    $mine = Booking::factory()->at('2026-03-10 10:00', '2026-03-10 11:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->staff->id]);
-    Booking::factory()->at('2026-03-10 12:00', '2026-03-10 13:00')->create(['facility_id' => $f->room->id, 'user_id' => $f->student->id]);
+    $to = collect($delivered)->pluck('to');
 
-    $responses = [
-        $this->actingAs($f->staff, 'sanctum')->getJson('/api/v1/bookings')->assertOk(),
-        $this->actingAs($f->staff, 'sanctum')->getJson("/api/v1/bookings/{$mine->uuid}")->assertOk(),
-        $this->actingAs($f->staff, 'sanctum')->postJson('/api/v1/bookings', bookingPayload($f->room, '2026-03-11 10:00', '2026-03-11 11:00'))->assertCreated(),
-    ];
-
-    foreach ($responses as $response) {
-        $keys = jsonKeys($response->json());
-
-        expect($keys)->not->toContain('id')
-            ->and(array_filter($keys, fn (string $key) => str_ends_with($key, '_id')))->toBeEmpty()
-            ->and($response->getContent())->not->toContain($f->student->email);
+    foreach ([$f->admin, $second, $third] as $admin) {
+        expect($to->filter(fn ($email) => $email === $admin->email))->toHaveCount(1);
     }
 });
 
-it('creates one booking for a repeated Idempotency-Key and replays the first response', function () {
+it('still sends the other reports when one address never works', function () {
     $f = faculty();
-    $payload = bookingPayload($f->room);
+    $second = User::factory()->admin()->create(['tenant_id' => $f->tenant->id]);
+    $delivered = unreliableMailServer([$f->admin->email => 1000]);
 
-    $first = $this->actingAs($f->staff, 'sanctum')
-        ->withHeader('Idempotency-Key', 'b7f1c2de-0001-4a5e-9c1b-3f4e5a6b7c8d')
-        ->postJson('/api/v1/bookings', $payload)
-        ->assertCreated();
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
 
-    $second = $this->actingAs($f->staff, 'sanctum')
-        ->withHeader('Idempotency-Key', 'b7f1c2de-0001-4a5e-9c1b-3f4e5a6b7c8d')
-        ->postJson('/api/v1/bookings', $payload);
-
-    expect(Booking::count())->toBe(1)
-        ->and($second->status())->toBe($first->status())
-        ->and($second->json())->toBe($first->json());
+    expect(collect($delivered)->pluck('to')->filter(fn ($email) => $email === $second->email))->toHaveCount(1);
 });
 
-it('throttles the 61st request in a minute', function () {
-    $this->freezeTime();
-    $f = faculty();
+it('tells operations once, at the end, how many reports were sent and how many failed', function () {
+    $computing = faculty('Faculty of Computing');
+    $engineering = faculty('Faculty of Engineering');
+    User::factory()->admin()->create(['tenant_id' => $engineering->tenant->id]);
+    $delivered = unreliableMailServer([$computing->admin->email => 1000]);
 
-    for ($i = 1; $i <= 60; $i++) {
-        $this->actingAs($f->staff, 'sanctum')->getJson('/api/v1/bookings')->assertOk();
-    }
+    $this->artisan('reports:usage')->assertSuccessful();
+    workQueues();
 
-    $this->actingAs($f->staff, 'sanctum')->getJson('/api/v1/bookings')->assertTooManyRequests();
+    $summaries = collect($delivered)->where('to', config('services.operations.email'))->values();
+
+    expect($summaries)->toHaveCount(1)
+        ->and(strip_tags($summaries[0]['body']))->toContain('2 sent')->toContain('1 failed')
+        ->and(collect($delivered)->last()['to'])->toBe(config('services.operations.email'));
 });

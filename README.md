@@ -4,11 +4,12 @@ Facility booking for a university: faculties, buildings, rooms, labs, halls and 
 book a slot, faculty admins approve it. There is a web app and an API for the mobile app.
 
 This is the lab app for **Web Application Development with Laravel: Advanced Level** (Universiti Malaya).
-Users have reported thirteen problems with it. Each one has a GitHub issue, a lab page and a set of failing tests.
+Users have reported fourteen problems with it. Each one has a GitHub issue, a lab page and a set of failing tests
+(Issue 6 is about measuring, so it has no tests).
 Your job during the week is to fix them.
 
 > `main` starts with the problems only. The answer to an issue is added after it is taught, one commit per issue.
-> Answered so far: Issues 1, 2 and 3.
+> Answered so far: Issues 1, 2, 3, 4, 5, 7 and 8. Issue 6 is measuring only, so it has no code answer.
 
 ## Setup
 
@@ -79,16 +80,17 @@ curl -s -X POST http://localhost:8000/api/v1/tokens \
 | 3 | 2 | When the campus calendar is down, bookings are left half-made |
 | 4 | 2 | Engineering staff can see Computing's rooms |
 | 5 | 2 | Nobody knows who approved it, or why it was rejected |
-| 6 | 3 | Under Octane the header shows the wrong faculty |
-| 7 | 3 | Two people booked the same room at the same time |
-| 8 | 4 | Booking a room takes three seconds |
-| 9 | 4 | One bad address, and nobody got the report |
-| 10 | 5 | The mobile app API leaks data and makes duplicates |
-| 11 | 5 | The test suite fails on Fridays and sometimes at random |
-| 12 | Bonus | Two people see the same room as free |
-| 13 | Bonus | When a booking is cancelled, the slot just sits empty |
+| 6 | 3 | The admin dashboard feels slow, and nobody can say why |
+| 7 | 3 | Under Octane the header shows the wrong faculty |
+| 8 | 3 | Two people booked the same room at the same time |
+| 9 | 4 | Booking a room takes three seconds |
+| 10 | 4 | One bad address, and nobody got the report |
+| 11 | 5 | The mobile app API leaks data and makes duplicates |
+| 12 | 5 | The test suite fails on Fridays and sometimes at random |
+| 13 | Bonus | Two people see the same room as free |
+| 14 | Bonus | When a booking is cancelled, the slot just sits empty |
 
-Each issue has its tests in `tests/Issues/IssueNNTest.php`. They describe what the app should do, so they are
+Each issue except 6 has its tests in `tests/Issues/IssueNNTest.php`. They describe what the app should do, so they are
 red until the issue is fixed. Run one issue's tests with:
 
 ```bash
@@ -102,20 +104,43 @@ php artisan test --filter=Issue03
 | Issues are independent | You can work on Issue 5 without having fixed Issue 4. |
 
 At the start, `php artisan test` shows the issue tests red and everything in `tests/Feature` green.
-(Issue 11 is about that suite: on some days, or without the calendar service running, part of it goes red.)
+(Issue 12 is about that suite: on some days, or without the calendar service running, part of it goes red.)
 
-Issue 7 and 13 tests fork processes, so they need the `pcntl` extension.
+Issue 8 and 14 tests fork processes, so they need the `pcntl` extension.
 
 ## Load test
 
-With the app running on port 8000, five people open the admin dashboard for 20 seconds:
+Ten people open the admin dashboard, again and again, for 60 seconds. Run it in this folder, with the app running.
+
+Without Octane (port 8000):
 
 ```bash
-docker run --rm -i grafana/k6 run - < tests/load/dashboard.js
+docker run --rm -i --network container:$(docker compose ps -q app) \
+  grafana/k6 run - < tests/load/dashboard.js
 ```
 
-On Linux add `--add-host=host.docker.internal:host-gateway` after `-i`. If k6 is installed:
-`k6 run -e BASE=http://localhost:8000 tests/load/dashboard.js`.
+With Octane (port 8001, 5 workers like php -S):
+
+```bash
+docker compose exec -d -w /app app php artisan octane:start --server=frankenphp --port=8001 --workers=5
+docker run --rm -i --network container:$(docker compose ps -q app) \
+  -e BASE=http://localhost:8001 grafana/k6 run - < tests/load/dashboard.js
+docker compose exec -w /app app php artisan octane:stop
+```
+
+Run each twice and keep the second: the first warms everything up. Compare the median (`med`) and `p(95)` of
+`http_req_duration`, and only when `http_req_failed` is 0%. If k6 is installed: `k6 run tests/load/dashboard.js`.
+
+Other scenarios in `tests/load/`, run the same way (swap the file name, add `-e BASE=http://localhost:8001` for Octane):
+
+| Script | Acts as | Passes when |
+|---|---|---|
+| `facilities.js` | A student browsing availability, then one facility | Under 1% of requests fail |
+| `api.js` | An app with a token reading facilities and bookings | Under 1% of requests fail |
+| `booking-race.js` | 50 people booking the same slot at once (`-e PEOPLE=100` for more) | Exactly one booking is made; the rest get 422 |
+| `ramp.js` | The dashboard from 0 up to `PEAK` people (default 100), then down | Watch where requests per second stop rising |
+
+`booking-race.js` adds one booking per run, on a random Monday between 2030 and 2039.
 
 ## Composer scripts
 

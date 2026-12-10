@@ -36,13 +36,16 @@ class CreateBooking
             throw ValidationException::withMessages(['attendees' => "The facility only fits {$facility->capacity} people."]);
         }
 
-        if (Booking::overlapping($facility->id, $data->startsAt->toDateTimeString(), $data->endsAt->toDateTimeString())->exists()) {
-            throw ValidationException::withMessages(['starts_at' => 'That time slot is already booked.']);
-        }
-
         try {
             // Both or neither: if the calendar fails, the booking is rolled back too.
             $booking = DB::transaction(function () use ($user, $facility, $data, $status) {
+                // Only one booking per facility at a time: the second request waits here, then sees the first one's row.
+                Facility::whereKey($facility->id)->lockForUpdate()->first();
+
+                if (Booking::overlapping($facility->id, $data->startsAt->toDateTimeString(), $data->endsAt->toDateTimeString())->exists()) {
+                    throw ValidationException::withMessages(['starts_at' => 'That time slot is already booked.']);
+                }
+
                 $booking = Booking::create([
                     'tenant_id' => $facility->tenant_id,
                     'facility_id' => $facility->id,

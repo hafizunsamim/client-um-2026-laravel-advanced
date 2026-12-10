@@ -23,3 +23,6 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 /coverage.xml
+
+# Octane writes this when it starts FrankenPHP
+/public/frankenphp-worker.php

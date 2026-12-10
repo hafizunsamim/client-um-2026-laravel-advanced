@@ -1,8 +1,10 @@
 import http from 'k6/http';
 import { check } from 'k6';
 
-export const options = { vus: 5, duration: '20s' };
-const BASE = __ENV.BASE || 'http://host.docker.internal:8000';
+// 10 people for 60 seconds: enough to queue for the 5 workers, not enough to fill a laptop's CPU.
+export const options = { vus: 10, duration: '60s' };
+// localhost works for k6 installed on the laptop and for k6 in Docker on the app container's network.
+const BASE = __ENV.BASE || 'http://localhost:8000';
 
 export function setup() {
   const page = http.get(`${BASE}/login`);

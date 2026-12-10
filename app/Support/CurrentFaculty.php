@@ -10,11 +10,10 @@ use Illuminate\Support\Facades\Auth;
  */
 class CurrentFaculty
 {
-    protected ?Tenant $tenant = null;
-
+    // No memo: this object outlives a request under Octane, the tenant must not.
     public function get(): ?Tenant
     {
-        return $this->tenant ??= Auth::user()?->tenant;
+        return Tenant::current() ?? Auth::user()?->tenant;
     }
 
     public function id(): ?int

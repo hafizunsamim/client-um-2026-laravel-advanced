@@ -17,14 +17,14 @@
 <div class="split">
     <section>
         <h2>Busiest facilities this week</h2>
-        @if ($stats['busiest']->isEmpty())
+        @if (empty($stats['busiest']))
             <p class="muted">No bookings this week.</p>
         @else
             <table>
                 <thead><tr><th>Facility</th><th class="num">Bookings</th></tr></thead>
                 <tbody>
                 @foreach ($stats['busiest'] as $row)
-                    <tr><td>{{ $row->name }}</td><td class="num">{{ $row->total }}</td></tr>
+                    <tr><td>{{ $row['name'] }}</td><td class="num">{{ $row['total'] }}</td></tr>
                 @endforeach
                 </tbody>
             </table>
@@ -32,14 +32,14 @@
     </section>
     <section>
         <h2>By building</h2>
-        @if ($stats['by_building']->isEmpty())
+        @if (empty($stats['by_building']))
             <p class="muted">No bookings this week.</p>
         @else
             <table>
                 <thead><tr><th>Building</th><th class="num">Bookings</th></tr></thead>
                 <tbody>
                 @foreach ($stats['by_building'] as $row)
-                    <tr><td>{{ $row->name }}</td><td class="num">{{ $row->total }}</td></tr>
+                    <tr><td>{{ $row['name'] }}</td><td class="num">{{ $row['total'] }}</td></tr>
                 @endforeach
                 </tbody>
             </table>
