@@ -5,9 +5,11 @@ namespace App\Listeners;
 use App\Enums\BookingStatus;
 use App\Events\BookingStatusChanged;
 use App\Mail\BookingDecided;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Mail;
 
-class SendBookingDecision
+// Queued: the admin who presses Approve or Reject does not wait for the mail server.
+class SendBookingDecision implements ShouldQueue
 {
     public function handle(BookingStatusChanged $event): void
     {

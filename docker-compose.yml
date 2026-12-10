@@ -24,6 +24,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CALENDAR_URL: http://calendar:8089
+      # Mail goes to Mailpit: open http://localhost:8025 to read it.
       MAIL_MAILER: smtp
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
@@ -86,7 +87,7 @@ services:
       timeout: 3s
       retries: 10
 
-  # Day 3 onward. Uncomment when the course gets there.
+  # Day 3 onward.
   reverb:
     image: tempah-app
     command: php artisan reverb:start --host=0.0.0.0 --port=8080
@@ -106,9 +107,11 @@ services:
       DB_HOST: postgres
       REDIS_HOST: redis
       CALENDAR_URL: http://calendar:8089
+      MAIL_MAILER: smtp
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
 
-  # Optional. No lab depends on it.
-  # Uncomment, then set MAIL_MAILER=smtp, MAIL_HOST=mailpit, MAIL_PORT=1025.
+  # Catches every email the app sends. Read them at http://localhost:8025.
   mailpit:
     image: axllent/mailpit
     ports:
