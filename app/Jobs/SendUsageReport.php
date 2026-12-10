@@ -6,16 +6,25 @@ use App\Mail\UsageReport;
 use App\Models\Booking;
 use App\Models\Facility;
 use App\Models\Tenant;
+use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Bus\Batchable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Mail;
 
 class SendUsageReport implements ShouldQueue
 {
-    use Queueable;
+    use Batchable, Queueable;
 
-    public function __construct(public Tenant $tenant, public string $date) {}
+    public int $tries = 3;
+
+    /** @var array<int, int> */
+    public array $backoff = [60, 300];
+
+    public int $timeout = 30;
+
+    public function __construct(public Tenant $tenant, public User $admin, public string $date) {}
 
     public function handle(): void
     {
@@ -38,8 +47,6 @@ class SendUsageReport implements ShouldQueue
             ->pluck('bookings_count', 'name')
             ->all();
 
-        foreach ($this->tenant->admins as $admin) {
-            Mail::to($admin)->send(new UsageReport($this->tenant, $date, $bookings, $cancelled, $busiest));
-        }
+        Mail::to($this->admin)->send(new UsageReport($this->tenant, $date, $bookings, $cancelled, $busiest));
     }
 }

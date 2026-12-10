@@ -24,6 +24,9 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       CALENDAR_URL: http://calendar:8089
+      MAIL_MAILER: smtp
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/up"]
       interval: 10s
@@ -84,33 +87,33 @@ services:
       retries: 10
 
   # Day 3 onward. Uncomment when the course gets there.
-  # reverb:
-  #   image: tempah-app
-  #   command: php artisan reverb:start --host=0.0.0.0 --port=8080
-  #   ports:
-  #     - "8080:8080"
-  #   volumes:
-  #     - .:/app
-  #   environment:
-  #     DB_HOST: postgres
-  #     REDIS_HOST: redis
-  # horizon:
-  #   image: tempah-app
-  #   command: php artisan horizon
-  #   volumes:
-  #     - .:/app
-  #   environment:
-  #     DB_HOST: postgres
-  #     REDIS_HOST: redis
-  #     CALENDAR_URL: http://calendar:8089
+  reverb:
+    image: tempah-app
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+  horizon:
+    image: tempah-app
+    command: php artisan horizon
+    volumes:
+      - .:/app
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+      CALENDAR_URL: http://calendar:8089
 
   # Optional. No lab depends on it.
   # Uncomment, then set MAIL_MAILER=smtp, MAIL_HOST=mailpit, MAIL_PORT=1025.
-  # mailpit:
-  #   image: axllent/mailpit
-  #   ports:
-  #     - "${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
-  #     - "${FORWARD_MAILPIT_PORT:-1025}:1025"
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
+      - "${FORWARD_MAILPIT_PORT:-1025}:1025"
 
 volumes:
   postgres-data:
