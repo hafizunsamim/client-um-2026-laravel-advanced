@@ -7,6 +7,7 @@ use App\Jobs\PushBookingToCalendar;
 use App\Mail\BookingReceived;
 use App\Models\Booking;
 use App\Models\Facility;
+use App\Models\FacilityClosure;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -28,8 +29,19 @@ class CreateBooking
             throw ValidationException::withMessages(['starts_at' => 'The facility is closed at that time.']);
         }
 
+        $closure = FacilityClosure::overlapping($facility->id, $data->startsAt->toDateTimeString(), $data->endsAt->toDateTimeString())->first();
+
+        if ($closure) {
+            throw ValidationException::withMessages(['starts_at' => "The facility is closed then: {$closure->reason}."]);
+        }
+
         if ($data->attendees > $facility->capacity) {
             throw ValidationException::withMessages(['attendees' => "The facility only fits {$facility->capacity} people."]);
+        }
+
+        // Here, not in a controller, so the website, the API and the import all refuse a holiday.
+        if ($holiday = $facility->holidayOn($data->startsAt)) {
+            throw ValidationException::withMessages(['starts_at' => "{$data->startsAt->format('j M Y')} is a public holiday: {$holiday->name}."]);
         }
 
         $booking = DB::transaction(function () use ($user, $facility, $data, $status) {

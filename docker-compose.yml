@@ -6,6 +6,8 @@ services:
       context: .
       dockerfile: Dockerfile
     image: tempah-app
+    # Run as the host user so files written to the mounted project (migrations, storage) stay owned by you.
+    user: "1000:1000"
     # Restarts until `composer install` has populated vendor/ on a fresh clone.
     restart: unless-stopped
     # PHP's built-in server, the same thing `artisan serve` runs. Swap for
@@ -30,6 +32,8 @@ services:
       MAIL_PORT: 1025
       # Inside Docker the app reaches Reverb by its service name; the browser still uses localhost.
       REVERB_HOST: reverb
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/up"]
       interval: 10s
