@@ -103,6 +103,12 @@ services:
       REDIS_HOST: redis
     depends_on:
       - app
+    # The tempah-app image checks port 2019 (FrankenPHP metrics), which reverb does not run.
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8080'"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   horizon:
     image: tempah-app

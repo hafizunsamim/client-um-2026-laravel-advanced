@@ -46,7 +46,7 @@
                     <td @class(['today' => $day->isToday()])>
                         @forelse ($dayBookings as $booking)
                             <div class="slot {{ $booking->status }}" title="{{ $booking->purpose }}@if($booking->approver) · approved by {{ $booking->approver->name }}@endif">
-                                <span class="time">{{ $booking->starts_at->format('H:i') }}-{{ $booking->ends_at->format('H:i') }}</span>
+                                <span class="time">{{ $booking->starts_at->format('H:i') }}–{{ $booking->ends_at->format('H:i') }}</span>
                                 {{ $booking->user->name }}
                             </div>
                         @empty

@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Actions\ChangeBookingStatus;
+use App\Actions\CancelBooking;
 use App\Actions\CreateBooking;
 use App\Data\BookingData;
-use App\Enums\BookingStatus;
 use App\Http\Requests\StoreBookingRequest;
 use App\Models\Booking;
 use Illuminate\Http\RedirectResponse;
@@ -39,13 +38,11 @@ class BookingController extends Controller
         return view('bookings.show', compact('booking'));
     }
 
-    public function cancel(Request $request, Booking $booking, ChangeBookingStatus $changeStatus): RedirectResponse
+    public function cancel(Request $request, Booking $booking, CancelBooking $cancelBooking): RedirectResponse
     {
         abort_unless($booking->user_id === $request->user()->id || $request->user()->isAdmin(), 403);
 
-        if ($booking->isActive()) {
-            $changeStatus->handle($booking, BookingStatus::Cancelled, $request->user());
-        }
+        $cancelBooking->handle($booking, $request->user());
 
         return redirect()->route('bookings.index')->with('status', 'Booking cancelled.');
     }
