@@ -1,9 +1,8 @@
-//
-
-/**
- * Echo exposes an expressive API for subscribing to channels and listening
- * for events that are broadcast by Laravel. Echo and event broadcasting
- * allow your team to quickly build robust real-time web applications.
- */
-
 import './echo';
+
+const calendar = document.querySelector('[data-live-channel]');
+
+if (calendar) {
+    window.Echo.private(calendar.dataset.liveChannel)
+        .listen('.booking.changed', () => window.location.reload());
+}

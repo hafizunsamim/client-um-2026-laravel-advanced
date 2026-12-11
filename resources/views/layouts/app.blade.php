@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ isset($title) ? $title.' · ' : '' }}Tempah</title>
     <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+    @if (file_exists(public_path('build/manifest.json')))
+        @vite('resources/js/app.js')
+    @endif
 </head>
 <body>
 <header class="topbar">

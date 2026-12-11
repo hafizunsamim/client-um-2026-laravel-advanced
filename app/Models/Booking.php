@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Events\BookingChanged;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasUuid;
 use Carbon\CarbonImmutable;
@@ -36,6 +37,12 @@ class Booking extends Model
     use BelongsToTenant, HasFactory, HasUuid;
 
     public const ACTIVE = ['pending', 'approved'];
+
+    /** @var array<string, class-string> */
+    protected $dispatchesEvents = [
+        'created' => BookingChanged::class,
+        'updated' => BookingChanged::class,
+    ];
 
     protected static function booted(): void
     {

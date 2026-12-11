@@ -21,7 +21,7 @@
 @if ($facilities->isEmpty())
     <p class="panel">No facilities in this building yet.</p>
 @else
-<div class="calendar">
+<div class="calendar" @auth data-live-channel="tenant.{{ auth()->user()->tenant->uuid }}" @endauth>
     <table>
         <thead>
             <tr>

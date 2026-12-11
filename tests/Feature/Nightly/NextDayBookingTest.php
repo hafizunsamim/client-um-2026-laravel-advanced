@@ -3,6 +3,8 @@
 use App\Models\Booking;
 
 it('lets staff book a room for tomorrow morning', function () {
+    $this->travelTo('2026-03-09 09:00'); // a Monday, so tomorrow is a weekday
+    fakeCalendar();
     $f = faculty();
     $tomorrow = now()->addDay()->setTime(10, 0);
 

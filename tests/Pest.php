@@ -23,6 +23,9 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)->in('Feature', 'Issues');
 pest()->use(RefreshDatabase::class)->in('Feature');
 
+// No test may reach the network: fake what you call.
+pest()->beforeEach(fn () => Http::preventStrayRequests())->in('Feature', 'Issues');
+
 /*
 |--------------------------------------------------------------------------
 | Helpers shared by the suite
